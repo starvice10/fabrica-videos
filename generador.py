@@ -2,14 +2,15 @@ import os
 import json
 import time
 import asyncio
+import base64
 import urllib.request
-import urllib.parse
 import google.generativeai as genai
 import edge_tts
 from PIL import Image
 from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
-genai.configure(api_key=os.environ["GEMINI_API_KEY"])
+api_key = os.environ["GEMINI_API_KEY"]
+genai.configure(api_key=api_key)
 model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
 prompt = """
@@ -33,8 +34,18 @@ async def crear_audio(texto, ruta):
     comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+10%")
     await comunicador.save(ruta)
 
-host = ".".join(["image", "pollinations", "ai"])
-base_url = "https://" + host + "/" + "prompt" + "/"
+def generar_imagen_google(descripcion, ruta_salida):
+    endpoint = f"https://googleapis.com{api_key}"
+    payload = json.dumps({
+        "instances": [{"prompt": descripcion + ", minimalist vector comic illustration, pure white background, clean black lines, flat colors, no text"}],
+        "parameters": {"sampleCount": 1, "aspectRatio": "16:9"}
+    }).encode("utf-8")
+    req = urllib.request.Request(endpoint, data=payload, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        img_b64 = data["predictions"][0]["bytesBase64Encoded"]
+        with open(ruta_salida, "wb") as f:
+            f.write(base64.b64decode(img_b64))
 
 for i, escena in enumerate(escenas):
     print(f"Procesando escena {i+1} de {len(escenas)}...")
@@ -44,23 +55,18 @@ for i, escena in enumerate(escenas):
     asyncio.run(crear_audio(escena["texto"], ruta_audio))
     
     desc_limpia = " ".join(escena["imagen"].split())
-    descripcion = desc_limpia + ", minimalist vector art, white background, clean lines"
-    prompt_codificado = urllib.parse.quote(descripcion, safe="")
-    url_img = base_url + prompt_codificado + "?width=1280&height=720&nologo=true"
-    
-    descargado = False
+    generado = False
     for intento in range(3):
         try:
-            req = urllib.request.Request(url_img, headers={'User-Agent': 'Mozilla/5.0'})
-            with urllib.request.urlopen(req, timeout=45) as resp, open(ruta_img, 'wb') as out_file:
-                out_file.write(resp.read())
-            descargado = True
+            generar_imagen_google(desc_limpia, ruta_img)
+            generado = True
+            time.sleep(2)
             break
         except Exception as e:
-            print(f"Reintentando imagen {i+1}...")
-            time.sleep(3)
+            print(f"Reintentando imagen {i+1}: {e}")
+            time.sleep(5)
             
-    if not descargado:
+    if not generado:
         Image.new('RGB', (1280, 720), color='white').save(ruta_img)
     
     audio_clip = AudioFileClip(ruta_audio)

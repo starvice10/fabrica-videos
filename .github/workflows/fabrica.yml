@@ -2,7 +2,6 @@ name: Fabrica Automatica de Videos
 
 on:
   schedule:
-    # Se ejecuta automáticamente todos los martes y viernes a las 8:00 AM (hora Perú)
     - cron: '0 13 * * 2,5'
   workflow_dispatch:
 
@@ -18,9 +17,9 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Instalar motor de mapas y video
+      - name: Instalar motor Full HD e ilustraciones
         run: |
-          pip install google-genai edge-tts moviepy==1.0.3 Pillow==9.5.0 matplotlib cartopy
+          pip install google-genai edge-tts moviepy==1.0.3 Pillow==9.5.0 matplotlib cartopy shapely ddgs
 
       - name: Fabricar el video
         env:
@@ -31,5 +30,5 @@ jobs:
       - name: Guardar video para descargar
         uses: actions/upload-artifact@v4
         with:
-          name: Video-Geopolitica-Listo
+          name: Video-Geopolitica-1080p
           path: video_listo.mp4

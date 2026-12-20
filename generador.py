@@ -9,7 +9,7 @@ from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
 # 1. Configurar IA para el guion
 genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-model = genai.GenerativeModel("gemini-2.5-flash")
+model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
 prompt = """
 Actúa como el guionista del canal Memorias de Pez. Crea un guion educativo sobre un tema fascinante y actual de geopolítica mundial.

@@ -1,18 +1,21 @@
 import os
-import re
 import json
+import time
 import asyncio
 import textwrap
-import numpy as np
+import urllib.request
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+import cartopy.io.shapereader as shpreader
 from google import genai
+from google.genai import types
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont
-from moviepy.editor import VideoClip, AudioFileClip, concatenate_videoclips
+from ddgs import DDGS
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
@@ -23,30 +26,41 @@ if os.path.exists(historial_path):
         temas_previos = f.read().strip()
 
 prompt = f"""
-Actúa como el guionista y director de animación del canal de YouTube "Memorias de Pez".
-Escribe un guion dinámico, divertido, claro y con ritmo rápido sobre un tema fascinante de geopolítica actual.
-NO repitas estos temas anteriores: [{temas_previos}].
-El guion debe tener unas 1.350 palabras (8 a 10 minutos) dividido en 55 a 65 escenas muy dinámicas.
+Actúa como el director creativo y guionista del canal de YouTube "Memorias de Pez".
+Escribe un guion completo, entretenido y de ritmo ágil sobre un tema fascinante de geopolítica actual.
+NO repitas estos temas: [{temas_previos}].
+El guion debe tener unas 950 palabras (6 a 8 minutos) dividido exactamente en 40 escenas distintas.
 
-Devuelve ÚNICAMENTE un JSON válido (sin bloques markdown) con un objeto que tenga:
-- "tema_general": Título corto del tema elegido (ej: "La crisis del Mar Rojo").
-- "escenas": Lista de objetos, donde cada objeto tiene:
-  - "texto": 1 o 2 oraciones cortas con el tono cercano y ágil de Memorias de Pez (máximo 24 palabras).
-  - "tipo_visual": Elige uno según lo que pase en la frase: "mapa", "personajes", "economia", "militar".
-  - "lat": Latitud numérica del lugar (ej: 15.36).
-  - "lon": Longitud numérica del lugar (ej: 44.19).
-  - "zoom": Acercamiento entre 10 (cerca) y 45 (continente).
-  - "etiqueta": Texto corto en mayúsculas para el cartel (máximo 22 caracteres).
-  - "dato_numero": Dato visual corto o cifra clave (ej: "-40% TRÁFICO", "30.000 MILLONES $", "BLOQUEO TOTAL").
+Devuelve un JSON válido con esta estructura exacta:
+{{
+  "tema_general": "Título atractivo del video",
+  "escenas": [
+    {{
+      "texto": "1 o 2 oraciones cortas para narrar (máximo 22 palabras).",
+      "modo": "ilustracion",
+      "busqueda_visual": "cargo ship container cartoon vector white background",
+      "paises_mapa": ["Canada", "United States of America"],
+      "lat": 65.0,
+      "lon": -95.0,
+      "zoom": 22.0,
+      "etiqueta": "TITULAR CORTO EN MAYUSCULAS",
+      "dato_destacado": "DATO CLAVE"
+    }}
+  ]
+}}
+Usa "modo": "ilustracion" en el 70% de escenas (variando "busqueda_visual" en inglés en CADA escena) y "modo": "mapa" en el 30% restante.
 """
 
-print("1. Escribiendo guion estilo Memorias de Pez...")
+print("1. Generando guion estructurado con Gemini...")
 respuesta = client.models.generate_content(
     model="gemini-3.5-flash-lite",
-    contents=prompt
+    contents=prompt,
+    config=types.GenerateContentConfig(
+        response_mime_type="application/json",
+        temperature=0.7
+    )
 )
-texto_limpio = re.sub(r"^```json|```$", "", respuesta.text.strip()).strip()
-datos_guion = json.loads(texto_limpio)
+datos_guion = json.loads(respuesta.text)
 
 tema_actual = datos_guion.get("tema_general", "Geopolítica Mundial")
 escenas = datos_guion["escenas"]
@@ -56,150 +70,167 @@ with open(historial_path, "a", encoding="utf-8") as f:
 
 os.makedirs("temp", exist_ok=True)
 clips = []
+urls_usadas = set()
+
+HEADERS = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36'}
 
 async def crear_audio(texto, ruta):
-    comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+16%", pitch="+2Hz")
+    comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+15%", pitch="+1Hz")
     await comunicador.save(ruta)
 
-def dibujar_personaje_comic(draw, cx, cy, color_cuerpo="#3B82F6", expresion="serio", mirando="derecha"):
-    r = 65
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color_cuerpo, outline="#111827", width=5)
-    draw.arc([cx - r + 12, cy - r + 12, cx + r - 12, cy + r - 12], start=200, end=260, fill="#FFFFFF", width=4)
-    dx = 14 if mirando == "derecha" else -14
-    draw.ellipse([cx - 28 + dx, cy - 22, cx - 4 + dx, cy + 6], fill="#FFFFFF", outline="#111827", width=4)
-    draw.ellipse([cx + 4 + dx, cy - 22, cx + 28 + dx, cy + 6], fill="#FFFFFF", outline="#111827", width=4)
-    draw.ellipse([cx - 19 + dx, cy - 11, cx - 11 + dx, cy - 3], fill="#111827")
-    draw.ellipse([cx + 13 + dx, cy - 11, cx + 21 + dx, cy - 3], fill="#111827")
-    if expresion == "enfadado":
-        draw.line([cx - 32 + dx, cy - 28, cx - 4 + dx, cy - 16], fill="#111827", width=5)
-        draw.line([cx + 32 + dx, cy - 28, cx + 4 + dx, cy - 16], fill="#111827", width=5)
-    elif expresion == "sorpresa":
-        draw.ellipse([cx - 10 + dx, cy + 16, cx + 10 + dx, cy + 36], fill="#111827")
+def buscar_y_descargar_ilustracion(consulta, ruta_salida):
+    try:
+        with DDGS() as ddgs:
+            resultados = ddgs.images(consulta, region="wt-wt", safesearch="moderate", max_results=8)
+            for item in resultados:
+                img_url = item.get("image")
+                ancho = item.get("width", 0)
+                alto = item.get("height", 0)
+                if not img_url or img_url in urls_usadas:
+                    continue
+                if ancho and alto and (ancho < 500 or alto < 350):
+                    continue
+                try:
+                    req = urllib.request.Request(img_url, headers=HEADERS)
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        data = resp.read()
+                        if len(data) > 25000:
+                            with open(ruta_salida, "wb") as f:
+                                f.write(data)
+                            with Image.open(ruta_salida) as test:
+                                test.verify()
+                            urls_usadas.add(img_url)
+                            return True
+                except Exception:
+                    continue
+    except Exception as e:
+        print(f"Aviso en búsqueda visual: {e}")
+    return False
 
-def dibujar_escena_whiteboard(escena, indice, total, ruta_salida):
-    W, H = 1280, 720
-    tipo = escena.get("tipo_visual", "mapa")
-    etiqueta = escena.get("etiqueta", "CLAVE GEOPOLÍTICA")[:24]
-    dato = escena.get("dato_numero", "")[:24]
-    texto = escena["texto"]
+def generar_mapa_hd(escena, ruta_salida):
+    fig = plt.figure(figsize=(11.2, 5.06), dpi=150)
+    ax = fig.add_subplot(1, 1, 1, projection=ccrs.PlateCarree())
+    ax.set_facecolor("#BAE6FD")
+    ax.add_feature(cfeature.LAND, facecolor="#FEF3C7", edgecolor="#334155", linewidth=0.9)
+    ax.add_feature(cfeature.COASTLINE, edgecolor="#0F172A", linewidth=1.1)
+    ax.add_feature(cfeature.BORDERS, edgecolor="#475569", linestyle="--", linewidth=0.8)
 
+    paises_objetivo = [p.lower() for p in escena.get("paises_mapa", [])]
+    colores_paises = ["#EF4444", "#2563EB", "#10B981", "#F59E0B"]
+    
+    if paises_objetivo:
+        try:
+            shp_path = shpreader.natural_earth(resolution="110m", category="cultural", name="admin_0_countries")
+            reader = shpreader.Reader(shp_path)
+            for record in reader.records():
+                nombre = str(record.attributes.get("NAME", "")).lower()
+                nombre_largo = str(record.attributes.get("NAME_LONG", "")).lower()
+                for idx, p_obj in enumerate(paises_objetivo):
+                    if p_obj in nombre or p_obj in nombre_largo:
+                        color_fill = colores_paises[idx % len(colores_paises)]
+                        ax.add_geometries(
+                            [record.geometry], ccrs.PlateCarree(),
+                            facecolor=color_fill, edgecolor="#111827", linewidth=1.4, alpha=0.85, zorder=4
+                        )
+        except Exception:
+            pass
+
+    lat = max(-60.0, min(72.0, float(escena.get("lat", 20.0))))
+    lon = max(-160.0, min(160.0, float(escena.get("lon", 10.0))))
+    z = max(10.0, min(50.0, float(escena.get("zoom", 24.0))))
+    ax.set_extent([max(-180, lon - z*1.65), min(180, lon + z*1.65), max(-85, lat - z*0.75), min(85, lat + z*0.75)], crs=ccrs.PlateCarree())
+
+    ax.annotate(
+        "", xy=(lon, lat), xytext=(lon - z*0.4, lat + z*0.3),
+        arrowprops=dict(arrowstyle="simple,head_width=1.5,head_length=1.5,tail_width=0.55", facecolor="#EF4444", edgecolor="#111827", linewidth=1.5),
+        transform=ccrs.PlateCarree(), zorder=6
+    )
+    ax.plot(lon, lat, marker="o", markersize=14, color="#FACC15", markeredgecolor="#111827", markeredgewidth=2.5, transform=ccrs.PlateCarree(), zorder=7)
+    
+    etiqueta = escena.get("etiqueta", "ZONA CLAVE")[:26]
+    ax.text(
+        lon, lat - (z * 0.15), f" {etiqueta} ",
+        color="#111827", fontsize=11, fontweight="bold", ha="center",
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFFFFF", edgecolor="#111827", linewidth=2),
+        transform=ccrs.PlateCarree(), zorder=8
+    )
+
+    plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    plt.savefig(ruta_salida, dpi=150)
+    plt.close(fig)
+
+def componer_fotograma_1080p(ruta_visual, escena, indice, total, ruta_final):
+    W, H = 1920, 1080
     lienzo = Image.new("RGB", (W, H), "#FFFFFF")
     draw = ImageDraw.Draw(lienzo)
+    
+    for x in range(0, W, 60):
+        draw.line([(x, 0), (x, H)], fill="#F1F5F9", width=1)
+    for y in range(0, H, 60):
+        draw.line([(0, y), (W, y)], fill="#F1F5F9", width=1)
 
     try:
-        font_titulo = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
-        font_dato = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 46)
-        font_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 26)
+        font_header = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 30)
+        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 28)
+        font_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 36)
     except Exception:
-        font_titulo = ImageFont.load_default()
-        font_dato = ImageFont.load_default()
+        font_header = ImageFont.load_default()
+        font_badge = ImageFont.load_default()
         font_sub = ImageFont.load_default()
 
-    if tipo == "mapa":
-        fig = plt.figure(figsize=(11.6, 5.1), dpi=100)
-        ax = fig.add_subplot(1, 1, 1, projection=ccrs.PlateCarree())
-        ax.set_facecolor("#BAE6FD")
-        ax.add_feature(cfeature.LAND, facecolor="#FDE68A", edgecolor="#1E293B", linewidth=1.3)
-        ax.add_feature(cfeature.COASTLINE, edgecolor="#0F172A", linewidth=1.4)
-        ax.add_feature(cfeature.BORDERS, edgecolor="#334155", linestyle="--", linewidth=1.1)
+    img_raw = Image.open(ruta_visual).convert("RGB")
+    marco_w, marco_h = 1660, 750
+    img_ajustada = ImageOps.contain(img_raw, (marco_w, marco_h), method=Image.Resampling.LANCZOS)
+    
+    x_img = (W - img_ajustada.width) // 2
+    y_img = 115 + (marco_h - img_ajustada.height) // 2
 
-        lat = max(-60.0, min(72.0, float(escena.get("lat", 20.0))))
-        lon = max(-160.0, min(160.0, float(escena.get("lon", 15.0))))
-        z = max(8.0, min(48.0, float(escena.get("zoom", 22.0))))
-        ax.set_extent([max(-180, lon - z*1.6), min(180, lon + z*1.6), max(-85, lat - z*0.75), min(85, lat + z*0.75)], crs=ccrs.PlateCarree())
+    draw.rectangle([x_img + 10, y_img + 10, x_img + img_ajustada.width + 10, y_img + img_ajustada.height + 10], fill="#CBD5E1")
+    draw.rectangle([x_img - 4, y_img - 4, x_img + img_ajustada.width + 4, y_img + img_ajustada.height + 4], fill="#FFFFFF", outline="#111827", width=5)
+    lienzo.paste(img_ajustada, (x_img, y_img))
 
-        ax.annotate(
-            "", xy=(lon, lat), xytext=(lon - z*0.45, lat + z*0.35),
-            arrowprops=dict(arrowstyle="simple,head_width=1.4,head_length=1.4,tail_width=0.5", facecolor="#EF4444", edgecolor="#111827", linewidth=1.5),
-            transform=ccrs.PlateCarree(), zorder=6
-        )
-        ax.plot(lon, lat, marker="o", markersize=16, color="#EF4444", markeredgecolor="#111827", markeredgewidth=2.5, transform=ccrs.PlateCarree(), zorder=7)
-        ax.text(
-            lon, lat - (z * 0.16), f" {etiqueta} ",
-            color="#111827", fontsize=12, fontweight="bold", ha="center",
-            bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFFFFF", edgecolor="#111827", linewidth=2),
-            transform=ccrs.PlateCarree(), zorder=8
-        )
+    draw.rectangle([0, 0, W, 10], fill="#E2E8F0")
+    draw.rectangle([0, 0, int(W * ((indice + 1) / total)), 10], fill="#EF4444")
 
-        plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
-        mapa_tmp = f"temp/m_raw_{indice}.png"
-        plt.savefig(mapa_tmp, dpi=100)
-        plt.close(fig)
+    etiqueta = escena.get("etiqueta", "ANÁLISIS GEOPOLÍTICO")[:28]
+    draw.text((80, 38), f"●  {etiqueta}", fill="#0F172A", font=font_header)
 
-        mapa_img = Image.open(mapa_tmp).convert("RGB")
-        draw.rectangle([56, 72, 1224, 590], outline="#111827", width=5)
-        lienzo.paste(mapa_img, (60, 76))
+    dato = escena.get("dato_destacado", "")[:24]
+    if dato:
+        bbox = draw.textbbox((0, 0), dato, font=font_badge)
+        tw = bbox[2] - bbox[0]
+        bx0 = W - 80 - tw - 40
+        draw.rounded_rectangle([bx0 + 4, 32, W - 76, 86], radius=12, fill="#111827")
+        draw.rounded_rectangle([bx0, 28, W - 80, 82], radius=12, fill="#FACC15", outline="#111827", width=4)
+        draw.text((bx0 + 20, 38), dato, fill="#111827", font=font_badge)
 
-    elif tipo == "personajes":
-        dibujar_personaje_comic(draw, 360, 320, color_cuerpo="#2563EB", expresion="serio", mirando="derecha")
-        dibujar_personaje_comic(draw, 920, 320, color_cuerpo="#DC2626", expresion="enfadado", mirando="izquierda")
-        draw.polygon([(620, 220), (665, 305), (630, 305), (660, 410), (595, 315), (630, 315)], fill="#FACC15", outline="#111827")
-        draw.rounded_rectangle([390, 110, 890, 175], radius=15, fill="#FEF08A", outline="#111827", width=4)
-        draw.text((430, 125), etiqueta, fill="#111827", font=font_titulo)
-
-    elif tipo == "economia":
-        draw.line([240, 500, 1040, 500], fill="#111827", width=6)
-        draw.line([240, 150, 240, 500], fill="#111827", width=6)
-        alturas = [120, 190, 260, 330] if "-" not in dato else [330, 260, 180, 110]
-        colores = ["#93C5FD", "#60A5FA", "#3B82F6", "#EF4444"]
-        for idx, alt in enumerate(alturas):
-            x0 = 310 + idx * 170
-            draw.rectangle([x0, 500 - alt, x0 + 100, 500], fill=colores[idx], outline="#111827", width=4)
-        draw.rounded_rectangle([350, 105, 930, 185], radius=15, fill="#DCFCE7", outline="#111827", width=4)
-        draw.text((385, 122), dato if dato else etiqueta, fill="#14532D", font=font_dato)
-
-    else:
-        cx, cy = 640, 330
-        for r, col in [(165, "#FEE2E2"), (115, "#FCA5A5"), (65, "#EF4444")]:
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col, outline="#111827", width=4)
-        draw.line([cx - 195, cy, cx + 195, cy], fill="#111827", width=4)
-        draw.line([cx, cy - 195, cx, cy + 195], fill="#111827", width=4)
-        draw.rounded_rectangle([380, 95, 900, 160], radius=12, fill="#EF4444", outline="#111827", width=4)
-        draw.text((425, 110), etiqueta, fill="#FFFFFF", font=font_titulo)
-
-    draw.rectangle([60, 18, 60 + int(1160 * ((indice + 1) / total)), 28], fill="#EF4444")
-    draw.text((60, 34), f"MEMORIAS GEOPOLÍTICAS  •  {etiqueta}", fill="#111827", font=font_sub)
-
-    lineas = textwrap.wrap(texto, width=64)
+    lineas = textwrap.wrap(escena["texto"], width=68)
     texto_sub = "\n".join(lineas[:2])
-    draw.rounded_rectangle([60, 602, 1220, 702], radius=14, fill="#FFFFFF", outline="#111827", width=4)
-    draw.multiline_text((85, 616), texto_sub, fill="#111827", font=font_sub, spacing=6)
+    draw.rounded_rectangle([126, 906, W - 114, 1046], radius=18, fill="#111827")
+    draw.rounded_rectangle([120, 900, W - 120, 1040], radius=18, fill="#FFFFFF", outline="#111827", width=5)
+    draw.multiline_text((155, 922), texto_sub, fill="#0F172A", font=font_sub, spacing=8)
 
-    lienzo.save(ruta_salida, quality=92)
+    lienzo.save(ruta_final, format="PNG")
 
 total = len(escenas)
 for i, escena in enumerate(escenas):
-    print(f"2. Dibujando escena whiteboard {i+1}/{total}...")
+    modo = escena.get("modo", "ilustracion")
+    busqueda = escena.get("busqueda_visual", "geopolitics world map illustration")
+    print(f"2. Produciendo escena 1080p {i+1}/{total} [{modo}]: {busqueda}")
+    
     ruta_audio = f"temp/audio_{i}.mp3"
-    ruta_frame = f"temp/wb_{i}.jpg"
+    ruta_raw = f"temp/raw_{i}.png"
+    ruta_final = f"temp/frame_{i}.png"
     
     asyncio.run(crear_audio(escena["texto"], ruta_audio))
-    dibujar_escena_whiteboard(escena, i, total, ruta_frame)
     
-    audio_clip = AudioFileClip(ruta_audio)
-    duracion = audio_clip.duration
-    img_np = np.array(Image.open(ruta_frame))
-
-    def hacer_fotograma(t, img=img_np):
-        if t < 0.45:
-            progreso = t / 0.45
-            frame = np.full_like(img, 255)
-            limite_x = int(1280 * progreso)
-            frame[:, :limite_x] = img[:, :limite_x]
-            return frame
-        return img
-
-    clip_animado = VideoClip(hacer_fotograma, duration=duracion).set_audio(audio_clip)
-    clips.append(clip_animado)
-
-print("3. Renderizando video final...")
-video_final = concatenate_videoclips(clips, method="compose")
-video_final.write_videofile(
-    "video_listo.mp4",
-    fps=24,
-    codec="libx264",
-    audio_codec="aac",
-    threads=4,
-    preset="fast"
-)
-print("¡Video estilo pizarra terminado!")
+    exito_visual = False
+    if modo == "ilustracion":
+        exito_visual = buscar_y_descargar_ilustracion(busqueda, ruta_raw)
+        time.sleep(0.8)
+        
+    if not exito_visual:
+        generar_mapa_hd(escena, ruta_raw)
+        
+    componer_fotograma_1080p(ruta_raw, escena, i, total, ruta_final)
+    

@@ -1,10 +1,12 @@
 import os
 import json
+import time
 import asyncio
 import urllib.request
 import urllib.parse
 import google.generativeai as genai
 import edge_tts
+from PIL import Image
 from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
 genai.configure(api_key=os.environ["GEMINI_API_KEY"])
@@ -40,11 +42,22 @@ for i, escena in enumerate(escenas):
     
     descripcion = escena["imagen"] + ", minimalist vector art, white background, clean lines"
     prompt_codificado = urllib.parse.quote(descripcion)
-    url_img = "https://pollinations.ai" + prompt_codificado + "?width=1280&height=720&nologo=true"
+    url_img = f"https://pollinations.ai{prompt_codificado}?width=1280&height=720&nologo=true"
     
-    req = urllib.request.Request(url_img, headers={'User-Agent': 'Mozilla/5.0'})
-    with urllib.request.urlopen(req) as resp, open(ruta_img, 'wb') as out_file:
-        out_file.write(resp.read())
+    descargado = False
+    for intento in range(3):
+        try:
+            req = urllib.request.Request(url_img, headers={'User-Agent': 'Mozilla/5.0'})
+            with urllib.request.urlopen(req, timeout=45) as resp, open(ruta_img, 'wb') as out_file:
+                out_file.write(resp.read())
+            descargado = True
+            break
+        except Exception as e:
+            print(f"Reintentando imagen {i+1}...")
+            time.sleep(3)
+            
+    if not descargado:
+        Image.new('RGB', (1280, 720), color='white').save(ruta_img)
     
     audio_clip = AudioFileClip(ruta_audio)
     duracion = audio_clip.duration

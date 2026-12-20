@@ -1,14 +1,12 @@
 import os
 import re
 import json
-import math
 import asyncio
 import textwrap
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import matplotlib.patches as patches
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
 from google import genai
@@ -18,7 +16,6 @@ from moviepy.editor import VideoClip, AudioFileClip, concatenate_videoclips
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
-# Leer historial para no repetir temas
 historial_path = "historial_temas.txt"
 temas_previos = ""
 if os.path.exists(historial_path):
@@ -61,25 +58,18 @@ os.makedirs("temp", exist_ok=True)
 clips = []
 
 async def crear_audio(texto, ruta):
-    # Voz rápida y energética estilo divulgación en YouTube
     comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+16%", pitch="+2Hz")
     await comunicador.save(ruta)
 
 def dibujar_personaje_comic(draw, cx, cy, color_cuerpo="#3B82F6", expresion="serio", mirando="derecha"):
-    # Cabeza redonda estilo cómic / countryball con borde negro grueso
     r = 65
     draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color_cuerpo, outline="#111827", width=5)
-    # Brillo superior
     draw.arc([cx - r + 12, cy - r + 12, cx + r - 12, cy + r - 12], start=200, end=260, fill="#FFFFFF", width=4)
-    
     dx = 14 if mirando == "derecha" else -14
-    # Ojos expresivos blancos con borde negro
     draw.ellipse([cx - 28 + dx, cy - 22, cx - 4 + dx, cy + 6], fill="#FFFFFF", outline="#111827", width=4)
     draw.ellipse([cx + 4 + dx, cy - 22, cx + 28 + dx, cy + 6], fill="#FFFFFF", outline="#111827", width=4)
-    # Pupilas
     draw.ellipse([cx - 19 + dx, cy - 11, cx - 11 + dx, cy - 3], fill="#111827")
     draw.ellipse([cx + 13 + dx, cy - 11, cx + 21 + dx, cy - 3], fill="#111827")
-    
     if expresion == "enfadado":
         draw.line([cx - 32 + dx, cy - 28, cx - 4 + dx, cy - 16], fill="#111827", width=5)
         draw.line([cx + 32 + dx, cy - 28, cx + 4 + dx, cy - 16], fill="#111827", width=5)
@@ -93,7 +83,6 @@ def dibujar_escena_whiteboard(escena, indice, total, ruta_salida):
     dato = escena.get("dato_numero", "")[:24]
     texto = escena["texto"]
 
-    # 1. Base de pizarra blanca
     lienzo = Image.new("RGB", (W, H), "#FFFFFF")
     draw = ImageDraw.Draw(lienzo)
 
@@ -107,11 +96,10 @@ def dibujar_escena_whiteboard(escena, indice, total, ruta_salida):
         font_sub = ImageFont.load_default()
 
     if tipo == "mapa":
-        # Mapa estilo cómic / ilustración clara sobre pizarra blanca
         fig = plt.figure(figsize=(11.6, 5.1), dpi=100)
         ax = fig.add_subplot(1, 1, 1, projection=ccrs.PlateCarree())
-        ax.set_facecolor("#BAE6FD")  # Mar celeste vivo
-        ax.add_feature(cfeature.LAND, facecolor="#FDE68A", edgecolor="#1E293B", linewidth=1.3)  # Tierra amarillo crema
+        ax.set_facecolor("#BAE6FD")
+        ax.add_feature(cfeature.LAND, facecolor="#FDE68A", edgecolor="#1E293B", linewidth=1.3)
         ax.add_feature(cfeature.COASTLINE, edgecolor="#0F172A", linewidth=1.4)
         ax.add_feature(cfeature.BORDERS, edgecolor="#334155", linestyle="--", linewidth=1.1)
 
@@ -120,7 +108,6 @@ def dibujar_escena_whiteboard(escena, indice, total, ruta_salida):
         z = max(8.0, min(48.0, float(escena.get("zoom", 22.0))))
         ax.set_extent([max(-180, lon - z*1.6), min(180, lon + z*1.6), max(-85, lat - z*0.75), min(85, lat + z*0.75)], crs=ccrs.PlateCarree())
 
-        # Flecha táctica y marcador rojo estilo cómic
         ax.annotate(
             "", xy=(lon, lat), xytext=(lon - z*0.45, lat + z*0.35),
             arrowprops=dict(arrowstyle="simple,head_width=1.4,head_length=1.4,tail_width=0.5", facecolor="#EF4444", edgecolor="#111827", linewidth=1.5),
@@ -144,19 +131,13 @@ def dibujar_escena_whiteboard(escena, indice, total, ruta_salida):
         lienzo.paste(mapa_img, (60, 76))
 
     elif tipo == "personajes":
-        # Escena de enfrentamiento o negociación entre dos potencias en la pizarra
         dibujar_personaje_comic(draw, 360, 320, color_cuerpo="#2563EB", expresion="serio", mirando="derecha")
         dibujar_personaje_comic(draw, 920, 320, color_cuerpo="#DC2626", expresion="enfadado", mirando="izquierda")
-        
-        # Rayo / choque central estilo cómic
         draw.polygon([(620, 220), (665, 305), (630, 305), (660, 410), (595, 315), (630, 315)], fill="#FACC15", outline="#111827")
-        
-        # Cartel superior central
         draw.rounded_rectangle([390, 110, 890, 175], radius=15, fill="#FEF08A", outline="#111827", width=4)
         draw.text((430, 125), etiqueta, fill="#111827", font=font_titulo)
 
     elif tipo == "economia":
-        # Gráfico de barras ascendente/descendente dibujado en pizarra
         draw.line([240, 500, 1040, 500], fill="#111827", width=6)
         draw.line([240, 150, 240, 500], fill="#111827", width=6)
         alturas = [120, 190, 260, 330] if "-" not in dato else [330, 260, 180, 110]
@@ -164,26 +145,21 @@ def dibujar_escena_whiteboard(escena, indice, total, ruta_salida):
         for idx, alt in enumerate(alturas):
             x0 = 310 + idx * 170
             draw.rectangle([x0, 500 - alt, x0 + 100, 500], fill=colores[idx], outline="#111827", width=4)
-        
         draw.rounded_rectangle([350, 105, 930, 185], radius=15, fill="#DCFCE7", outline="#111827", width=4)
         draw.text((385, 122), dato if dato else etiqueta, fill="#14532D", font=font_dato)
 
-    else:  # "militar"
-        # Esquema táctico con diana, flechas y tarjeta de alerta
+    else:
         cx, cy = 640, 330
         for r, col in [(165, "#FEE2E2"), (115, "#FCA5A5"), (65, "#EF4444")]:
             draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col, outline="#111827", width=4)
         draw.line([cx - 195, cy, cx + 195, cy], fill="#111827", width=4)
         draw.line([cx, cy - 195, cx, cy + 195], fill="#111827", width=4)
-        
         draw.rounded_rectangle([380, 95, 900, 160], radius=12, fill="#EF4444", outline="#111827", width=4)
         draw.text((425, 110), etiqueta, fill="#FFFFFF", font=font_titulo)
 
-    # Encabezado limpio estilo pizarra con marcador
     draw.rectangle([60, 18, 60 + int(1160 * ((indice + 1) / total)), 28], fill="#EF4444")
     draw.text((60, 34), f"MEMORIAS GEOPOLÍTICAS  •  {etiqueta}", fill="#111827", font=font_sub)
 
-    # Subtítulos en la parte inferior sobre cinta blanca con borde negro (estilo cómic)
     lineas = textwrap.wrap(texto, width=64)
     texto_sub = "\n".join(lineas[:2])
     draw.rounded_rectangle([60, 602, 1220, 702], radius=14, fill="#FFFFFF", outline="#111827", width=4)
@@ -202,3 +178,28 @@ for i, escena in enumerate(escenas):
     
     audio_clip = AudioFileClip(ruta_audio)
     duracion = audio_clip.duration
+    img_np = np.array(Image.open(ruta_frame))
+
+    def hacer_fotograma(t, img=img_np):
+        if t < 0.45:
+            progreso = t / 0.45
+            frame = np.full_like(img, 255)
+            limite_x = int(1280 * progreso)
+            frame[:, :limite_x] = img[:, :limite_x]
+            return frame
+        return img
+
+    clip_animado = VideoClip(hacer_fotograma, duration=duracion).set_audio(audio_clip)
+    clips.append(clip_animado)
+
+print("3. Renderizando video final...")
+video_final = concatenate_videoclips(clips, method="compose")
+video_final.write_videofile(
+    "video_listo.mp4",
+    fps=24,
+    codec="libx264",
+    audio_codec="aac",
+    threads=4,
+    preset="fast"
+)
+print("¡Video estilo pizarra terminado!")

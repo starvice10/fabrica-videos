@@ -2,16 +2,14 @@ import os
 import json
 import time
 import asyncio
-import base64
-import urllib.request
-import google.generativeai as genai
+from io import BytesIO
+from google import genai
+from google.genai import types
 import edge_tts
 from PIL import Image
 from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
-api_key = os.environ["GEMINI_API_KEY"]
-genai.configure(api_key=api_key)
-model = genai.GenerativeModel("gemini-3.5-flash-lite")
+client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
 prompt = """
 Actúa como el guionista del canal Memorias de Pez. Crea un guion educativo sobre un tema fascinante y actual de geopolítica mundial.
@@ -23,7 +21,10 @@ Ejemplo: [{"texto": "Hoy vamos a entender por qué este estrecho es clave.", "im
 """
 
 print("Generando guion...")
-respuesta = model.generate_content(prompt)
+respuesta = client.models.generate_content(
+    model="gemini-3.5-flash-lite",
+    contents=prompt
+)
 texto_limpio = respuesta.text.replace("```json", "").replace("```", "").strip()
 escenas = json.loads(texto_limpio)
 
@@ -34,19 +35,6 @@ async def crear_audio(texto, ruta):
     comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+10%")
     await comunicador.save(ruta)
 
-def generar_imagen_google(descripcion, ruta_salida):
-    endpoint = f"https://googleapis.com{api_key}"
-    payload = json.dumps({
-        "instances": [{"prompt": descripcion + ", minimalist vector comic illustration, pure white background, clean black lines, flat colors, no text"}],
-        "parameters": {"sampleCount": 1, "aspectRatio": "16:9"}
-    }).encode("utf-8")
-    req = urllib.request.Request(endpoint, data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        img_b64 = data["predictions"][0]["bytesBase64Encoded"]
-        with open(ruta_salida, "wb") as f:
-            f.write(base64.b64decode(img_b64))
-
 for i, escena in enumerate(escenas):
     print(f"Procesando escena {i+1} de {len(escenas)}...")
     ruta_audio = f"temp/audio_{i}.mp3"
@@ -54,11 +42,21 @@ for i, escena in enumerate(escenas):
     
     asyncio.run(crear_audio(escena["texto"], ruta_audio))
     
-    desc_limpia = " ".join(escena["imagen"].split())
+    desc_limpia = " ".join(escena["imagen"].split()) + ", minimalist vector comic illustration, pure white background, clean black lines, flat colors, no text"
     generado = False
     for intento in range(3):
         try:
-            generar_imagen_google(desc_limpia, ruta_img)
+            res_img = client.models.generate_images(
+                model="imagen-3.0-generate-002",
+                prompt=desc_limpia,
+                config=types.GenerateImagesConfig(
+                    number_of_images=1,
+                    aspect_ratio="16:9",
+                    output_mime_type="image/jpeg"
+                )
+            )
+            img_bytes = res_img.generated_images[0].image.image_bytes
+            Image.open(BytesIO(img_bytes)).save(ruta_img)
             generado = True
             time.sleep(2)
             break

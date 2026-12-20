@@ -1,0 +1,35 @@
+name: Fabrica Automatica de Videos
+
+on:
+  schedule:
+    # Se ejecuta automáticamente todos los martes y viernes a las 8:00 AM (hora Perú)
+    - cron: '0 13 * * 2,5'
+  workflow_dispatch: # Permite ejecutarlo manualmente cuando quieras probar
+
+jobs:
+  crear-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Instalar herramientas de video e IA
+        run: |
+          pip install google-generativeai edge-tts moviepy==1.0.3 Pillow==9.5.0
+
+      - name: Fabricar el video
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python generador.py
+
+      - name: Guardar video para descargar
+        uses: actions/upload-artifact@v4
+        with:
+          name: Video-Geopolitica-Listo
+          path: video_listo.mp4

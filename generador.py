@@ -33,6 +33,9 @@ async def crear_audio(texto, ruta):
     comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+10%")
     await comunicador.save(ruta)
 
+dominio = "https://pollinations.ai"
+ruta_api = "/prompt/"
+
 for i, escena in enumerate(escenas):
     print(f"Procesando escena {i+1} de {len(escenas)}...")
     ruta_audio = f"temp/audio_{i}.mp3"
@@ -40,9 +43,10 @@ for i, escena in enumerate(escenas):
     
     asyncio.run(crear_audio(escena["texto"], ruta_audio))
     
-    descripcion = escena["imagen"] + ", minimalist vector art, white background, clean lines"
-    prompt_codificado = urllib.parse.quote(descripcion)
-    url_img = f"https://pollinations.ai{prompt_codificado}?width=1280&height=720&nologo=true"
+    desc_limpia = " ".join(escena["imagen"].split())
+    descripcion = desc_limpia + ", minimalist vector art, white background, clean lines"
+    prompt_codificado = urllib.parse.quote(descripcion, safe="")
+    url_img = dominio + ruta_api + prompt_codificado + "?width=1280&height=720&nologo=true"
     
     descargado = False
     for intento in range(3):

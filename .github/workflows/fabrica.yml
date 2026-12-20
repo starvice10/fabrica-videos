@@ -20,7 +20,7 @@ jobs:
 
       - name: Instalar herramientas de video e IA
         run: |
-          pip install google-genai edge-tts moviepy==1.0.3 Pillow==9.5.0
+          pip install google-genai edge-tts moviepy==1.0.3 Pillow==9.5.0 wikipedia
 
       - name: Fabricar el video
         env:

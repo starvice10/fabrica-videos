@@ -7,7 +7,6 @@ import google.generativeai as genai
 import edge_tts
 from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
-# 1. Configurar IA para el guion
 genai.configure(api_key=os.environ["GEMINI_API_KEY"])
 model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
@@ -32,21 +31,21 @@ async def crear_audio(texto, ruta):
     comunicador = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+10%")
     await comunicador.save(ruta)
 
-# 2. Generar audio e imagen por cada escena
 for i, escena in enumerate(escenas):
     print(f"Procesando escena {i+1} de {len(escenas)}...")
     ruta_audio = f"temp/audio_{i}.mp3"
     ruta_img = f"temp/img_{i}.jpg"
     
-    # Crear voz
     asyncio.run(crear_audio(escena["texto"], ruta_audio))
     
-    # Crear dibujo estilo whiteboard
-    prompt_img = urllib.parse.quote(escena["imagen"] + ", minimalist vector art, white background, clean lines, educational explainer style")
-    url_img = f"https://pollinations.ai{prompt_img}?width=1280&height=720&nologo=true"
-    urllib.request.urlretrieve(url_img, ruta_img)
+    descripcion = escena["imagen"] + ", minimalist vector art, white background, clean lines"
+    prompt_codificado = urllib.parse.quote(descripcion)
+    url_img = "https://pollinations.ai" + prompt_codificado + "?width=1280&height=720&nologo=true"
     
-    # Unir imagen + audio con zoom suave
+    req = urllib.request.Request(url_img, headers={'User-Agent': 'Mozilla/5.0'})
+    with urllib.request.urlopen(req) as resp, open(ruta_img, 'wb') as out_file:
+        out_file.write(resp.read())
+    
     audio_clip = AudioFileClip(ruta_audio)
     duracion = audio_clip.duration
     img_clip = (ImageClip(ruta_img)
@@ -55,7 +54,6 @@ for i, escena in enumerate(escenas):
                 .set_audio(audio_clip))
     clips.append(img_clip)
 
-# 3. Renderizar video final
 print("Ensamblando video final...")
 video_final = concatenate_videoclips(clips, method="compose")
 video_final.write_videofile("video_listo.mp4", fps=24, codec="libx264", audio_codec="aac")
